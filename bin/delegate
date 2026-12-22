@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# delegate <outfile> ["prompt"]: try ask-agy; if it fails, or its answer is a short rate-limit message, retry once with
+# ask-ollama on $OLLAMA_DEFAULT_MODEL. Prints only the outfile path. Reads the prompt from stdin when none is given.
+set -euo pipefail
+die() { printf 'delegate: %s\n' "$*" >&2; exit 1; }
+[ $# -ge 1 ] || die 'usage: delegate <outfile> ["prompt"]'
+out=$1; shift
+if [ "${DELEGATE_WORKER:-}" = 1 ]; then die "refusing to run inside a delegated worker"; fi
+if [ $# -gt 0 ]; then prompt=$*; else prompt=$(cat); fi
+[ -n "$prompt" ] || die "empty prompt"
+here=$(cd "$(dirname "$0")" && pwd)
+# Provider wording for "out of quota". Checked only on answers of 5 lines or fewer, so
+# research that merely discusses rate limits is not mistaken for one.
+limit='usage limit|rate[ _-]?limit(ed|_error| exceeded| reached)|too many requests|(http|status|error|code)[ :=]*429'
+limit="$limit|quota (exceeded|exhausted)|insufficient_quota|resource[_ ]exhausted|(session|weekly|daily|5-hour) limit"
+if "$here/ask-agy" "$out" "$prompt" >/dev/null; then
+  if [ "$(wc -l <"$out")" -gt 5 ] || ! grep -Eqi "$limit" "$out"; then printf '%s\n' "$out"; exit 0; fi
+  printf 'delegate: ask-agy hit a limit: %s\n' "$(head -n 1 "$out")" >&2
+  rm -f "$out"
+fi
+printf 'delegate: falling back to ask-ollama\n' >&2
+exec "$here/ask-ollama" - "$out" "$prompt"

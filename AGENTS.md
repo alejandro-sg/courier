@@ -1,77 +1,28 @@
-# AGENTS.md — Cordata Workspace Index
+# Cordata
 
-Index and operational invariants for coding agents working on Cordata. Keep this file under 200 lines; load details on demand via progressive disclosure.
+A delegation kit for Claude Code: three bash scripts that hand research, design and spec work to Antigravity (`agy`)
+and Ollama cloud models. Shell scripts and config only. No frameworks, no daemons, no build step. Setup is in
+README.md.
 
----
+## Layout
 
-## 1. Non-Guessable Commands
+- `bin/ask-agy`, `bin/ask-ollama`, `bin/delegate`: the scripts. `~/bin` holds symlinks to them, so edit them here.
+- `.claude/settings.json`: allows the three commands in Claude Code.
+- `CLAUDE.md`: the delegation policy Claude Code follows.
+- `docs/research/`, `docs/specs/`, `docs/reviews/`: where worker output goes.
 
-| Command | Purpose |
-|---|---|
-| `make tui-build` | Release-builds the binaries `cordata` runs (with `cordata-run/aws`): `acp-tui`, `cordata-run`, `cordata-doctor`, `cordata-bus` |
-| `make verify` | `scripts/verify.sh`: secrets scan, `scripts/check-layers.sh`, `check-no-ambient-env.sh`, `check-no-acp-core.sh`, `check-file-sizes.sh 1200 crates apps`, then `make tui-test` (`ARGS=--all` is accepted and does the same). Exit 0 or fail |
-| `make check` | clippy `-D warnings` on the whole workspace (`--all-targets`) and `cargo deny check` (fetches the advisory database) |
-| `make check-offline` | The same clippy and `cargo deny --frozen check bans licenses sources` |
-| `make cli` | Symlinks `cordata` binary to `~/.local/bin/cordata` |
-| `make skill` | Links the Claude Code skill `skills/cordata` (plan in Claude, build with `cordata run --plan`) into `~/.claude/skills` |
-| `make tui-test` | Runs the Rust tests of the whole workspace (one root workspace: `crates/`, `apps/`) |
-| `cordata doctor` | Checks the built binaries, `cordata` on PATH, the `claude`, `agy` and `grok` CLIs, Ollama, the chat model's key, ripgrep, git, `orchestrator.pools`, the run's network route, settings, user hooks, the kill switch and stale docs. `cordata run` checks the Seatbelt sandbox itself before it starts |
-| `cordata doctor --docs` | Lists `ARCHITECTURE.md` / `docs/*.md` sections whose `<!-- covers: paths @ rev -->` files changed since review; `--stamp` marks them reviewed at HEAD, `--suggest` proposes `covers:` paths for unmarked sections from the repo map |
-| `make secrets` | Scans workspace for exposed API keys, tokens, or credentials (`cordata-secrets`) |
-| `cordata run --plan FILE` | Build the caller's JSON plan (goal, steps, acceptance_criteria) instead of asking a planner: no research, no replan; a bad plan exits 2 with every problem |
-| `cordata review RUN_ID [--stat]` | A finished run's diff, each step's worker and result, failing checks and cost |
-| `cordata land RUN_ID` / `cordata reject RUN_ID [--undo]` | Commit only the files inside the run's plan scopes / restore them from the run's start checkpoint (`--undo` reverses a reject) |
+## Rules
 
----
+1. Each script is bash with `set -euo pipefail`, about 30 lines or fewer, and depends only on `agy`, `ollama` and
+   standard tools. macOS ships BSD grep and mktemp, so don't use GNU-only flags.
+2. A script prints only the outfile path on stdout. Everything else goes to stderr, and a failure exits non-zero.
+3. The answer is written to a temporary file beside the outfile and moved into place only on success, so a failed run
+   never leaves a partial outfile.
+4. `ask-agy` runs `--mode plan --print-timeout 600s`. `--dangerously-skip-permissions` is added only when
+   `AGY_UNSAFE=1`.
+5. The scripts set `DELEGATE_WORKER=1` for the worker and refuse to run when it is already set. The Ollama worker is a
+   Claude Code process that reads `CLAUDE.md`, and this stops it delegating again.
 
-## 2. Invariants & Persistent Gotchas
+## Verify
 
-1. **Rust only**: the agent, orchestrator, ledger and checkpoints are Rust (`crates/`, `apps/`). No Python, no Discord, no daemon (exceptions: the per-run egress proxy `harness-egress` for the coding workers, which lives as long as its run). `proto/` holds only a shared test fixture.
-2. **Zero Plaintext Secrets**: Never write API keys or tokens into `.env`, code, or tests. Keys reside in the Keychain (`make key`, `scripts/store-key.sh`).
-3. **No Unfenced File Reads**: Files over 1,200 lines are read as an outline first (`OUTLINE_LINES`, `crates/harness-core/src/tool.rs`). Tool output over 6,000 characters is offloaded to `~/.cordata/offloaded/` (`DEFAULT_OFFLOAD_CHARS`, `crates/harness-context/src/offload.rs`). Colocated self-contained pods under 1,200 lines are preferred for maximum LLM attention locality.
-4. **Hermetic Testing**: `cargo test` must pass offline with no model and no provider key. Tests that need a real CLI or sandbox skip when it is absent.
-5. **No Hallucinated Binary Behavior**: Use the `rea` MCP server (`inspect_macho`, `inspect_signature`) to verify native arm64 Mach-O binaries, load commands, and entitlements. Do not decompile whole multi-hundred-megabyte binaries with Hopper (`search_strings` times out at 330s).
-6. **No API-key Claude worker**: Claude runs only through the user's own `claude` binary and login; Cordata never stores or reads another tool's credentials.
-
----
-
-## 3. Autonomous Execution Rules
-
-### The 3-Part Brief
-Format initial work units into three strict components:
-- **Task**: The exact functional requirement.
-- **Guardrails**: Hard invariants and forbidden edits (e.g., no new workspace dependencies).
-- **Definition of Done**: A deterministic command that exits 0 upon success.
-After completion, deliver an artifact or visual diff report detailing changes and assumptions.
-
-### Verification Scripts over Prompting
-Never instruct the model to "double-check" its work. Translate acceptance criteria into deterministic scripts:
-- Run `scripts/verify.sh` or `make tui-test`.
-- Hard Pass (exit 0) or Fail is the only acceptable proof of completion.
-
-### Deterministic Guards, No Shouting
-Do not rely on ALL CAPS or prompt pleadings. Invariants are enforced physically:
-- The chat engine's built-in guard (`crates/harness-security/src/guard.rs`) refuses `.env` and `.git/` writes, recursive deletes and `.env` redirects before any approval prompt.
-- In ask mode every edit and command asks first; in auto mode (the default) fixed rules allow what they can show is safe and ask for the rest. The sandbox scopes what an allowed command can touch.
-
-### Sub-Agents & Fresh-Context Review
-- Keep the main chat context clean: run heavy research, external fetch and binary analysis in your own harness's sub-agents.
-- Cordata's chat engine has no sub-agent tool.
-- Parallel orchestrator waves run in isolated APFS clonefile sandboxes (`crates/cordata-orchestrator/src/synthesizer.rs`).
-- For post-implementation review, use a fresh sub-agent with no conversation history (from your own harness) to audit the diff against these invariants. `/goldfish` (`.cordata/commands/goldfish.md`) is only a review prompt run in the current conversation.
-
----
-
-## 4. Progressive Disclosure Directory
-
-Only read these documents when their specific domain is relevant:
-
-| Domain | Document Reference |
-|---|---|
-| Architecture & Layers | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| Threat Model & Sandbox | [THREAT_MODEL.md](THREAT_MODEL.md) |
-| Configuration & Settings | [docs/settings.md](docs/settings.md) |
-| Multi-Agent Orchestrator | [docs/orchestrator.md](docs/orchestrator.md) |
-| What comes after the v0 trial | [docs/roadmap.md](docs/roadmap.md) |
-| TUI & Command Deck | [apps/acp-tui/README.md](apps/acp-tui/README.md) |
-| Harness Facade & Seams | [docs/harness.md](docs/harness.md) |
+Run `shellcheck bin/*`, then the smoke tests in README.md. They call the real CLIs and use your quota.

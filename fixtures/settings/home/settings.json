@@ -1,5 +1,0 @@
-{
-  "tui": { "thinking": "expanded" },
-  "chat": { "mode": "auto" },
-  "orchestrator": { "maxUsd": 5 }
-}

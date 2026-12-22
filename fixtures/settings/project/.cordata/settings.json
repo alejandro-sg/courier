@@ -1,7 +1,0 @@
-{
-  "tui": { "toolOutput": "expanded" },
-  "chat": { "mode": "ask", "writable": ["/etc"] },
-  "orchestrator": { "maxUsd": 999 },
-  "apiKey": "nope",
-  "bogus": 1
-}

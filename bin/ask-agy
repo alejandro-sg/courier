@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# ask-agy <outfile> ["prompt"]: run one Antigravity prompt (read-only plan mode, 600s cap), write the answer to
+# <outfile>, print only its path. Reads the prompt from stdin when none is given.
+# AGY_UNSAFE=1 adds --dangerously-skip-permissions: use it only inside a sandbox or a throwaway worktree.
+set -euo pipefail
+die() { printf 'ask-agy: %s\n' "$*" >&2; exit 1; }
+if [ "${DELEGATE_WORKER:-}" = 1 ]; then die "refusing to run inside a delegated worker"; fi
+[ $# -ge 1 ] || die 'usage: ask-agy <outfile> ["prompt"]'
+out=$1; shift
+if [ $# -gt 0 ]; then prompt=$*; else prompt=$(cat); fi
+[ -n "$prompt" ] || die "empty prompt"
+command -v agy >/dev/null 2>&1 || die "agy not found on PATH (install Antigravity, then run: agy login)"
+[ ! -d "$out" ] || die "$out is a directory"
+mkdir -p "$(dirname "$out")"
+# Plan mode is read-only, but it tends to save a plan under agy's brain/ folder and reply with only a link to it.
+pre='Write your complete answer in your reply. Do not create a plan or any other file, and do not ask for approval.'
+set -- -p "$pre
+
+$prompt" --output-format text --mode plan --print-timeout 600s
+if [ "${AGY_UNSAFE:-}" = 1 ]; then set -- "$@" --dangerously-skip-permissions; fi
+tmp=$(mktemp "$out.XXXXXX") || die "cannot write next to $out"; err=$tmp.err
+trap 'rm -f "$tmp" "$err"' EXIT
+if DELEGATE_WORKER=1 agy "$@" >"$tmp" 2>"$err" </dev/null && [ -s "$tmp" ] \
+  && ! grep -q '(file://[^)]*/antigravity-cli/brain/' "$tmp"; then
+  mv "$tmp" "$out"
+  printf '%s\n' "$out"
+else
+  printf 'ask-agy: agy failed, printed nothing, or linked a saved plan instead of answering; last lines:\n' >&2
+  tail -n 5 "$err" "$tmp" >&2
+  exit 1
+fi
