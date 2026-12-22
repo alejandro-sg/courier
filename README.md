@@ -1,4 +1,4 @@
-# Cordata
+# courier
 
 A delegation kit for Claude Code. Claude builds; research, design and spec work goes to Antigravity (`agy`) or an
 Ollama cloud model, and comes back as a file.

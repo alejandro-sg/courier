@@ -1,4 +1,4 @@
-# Cordata
+# courier
 
 A delegation kit for Claude Code: three bash scripts that hand research, design and spec work to Antigravity (`agy`)
 and Ollama cloud models. Shell scripts and config only. No frameworks, no daemons, no build step. Setup is in

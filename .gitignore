@@ -19,10 +19,3 @@ id_ed25519*
 .claude/settings.local.json
 .claude/worktrees/
 **/.DS_Store
-
-# Local leftovers from the old Rust workspace.
-target/
-.cordata/
-.dev/
-.memsearch/
-.ruff_cache/
