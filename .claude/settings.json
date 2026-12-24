@@ -1,9 +1,0 @@
-{
-  "permissions": {
-    "allow": [
-      "Bash(ask-agy:*)",
-      "Bash(ask-ollama:*)",
-      "Bash(delegate:*)"
-    ]
-  }
-}

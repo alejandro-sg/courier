@@ -1,69 +1,75 @@
 # courier
 
-A delegation kit for Claude Code. Claude builds; research, design and spec work goes to Antigravity (`agy`) or an
-Ollama cloud model, and comes back as a file.
+Claude builds. Other models do the research, write the spec and critique it. One command, and it comes back as a file.
 
-| Command | What it does |
+```sh
+courier plan "Add rate limiting to the public API"
+```
+
+| Step | First choice | If it fails |
+|---|---|---|
+| Web research | Ollama, DeepSeek | Antigravity, Gemini (searches only, opens no pages) |
+| Repo survey, at the same time | Antigravity, Gemini | Ollama, DeepSeek |
+| Write the spec | Antigravity, Gemini | Ollama, DeepSeek |
+| Critique the spec | Ollama, GLM | Ollama, DeepSeek, unless it wrote the spec |
+| Check, build, test | Claude | |
+
+| Command | Result |
 |---|---|
-| `ask-agy <outfile> ["prompt"]` | Runs one Antigravity prompt in plan mode with a 600s limit. |
-| `ask-ollama <model\|-> <outfile> ["prompt"]` | Runs one prompt through Claude Code on an Ollama model. `-` means `$OLLAMA_DEFAULT_MODEL`. |
-| `delegate <outfile> ["prompt"]` | Tries `ask-agy`. If it fails or returns a short rate-limit message, retries once with `ask-ollama -`. |
+| `courier plan "<goal>"` | `docs/specs/<name>.md`, with the critique, and notes in `docs/research/`. About four minutes. |
+| `courier research "<question>"` | `docs/research/<name>.md`, from two web researchers. Works outside a repo. |
+| `courier ask "<question>"` | `docs/research/<name>.md`, answered from the current repo. |
 
-Each command creates the outfile's directory, writes the answer there and prints only the outfile path. With no prompt
-argument it reads the prompt from stdin. On failure it exits non-zero, explains on stderr and writes nothing: an outfile
-that already existed is left as it was.
+Pass `-` to read the text from stdin. Only the finished file's path goes to stdout. On failure it exits non-zero.
 
 ## Setup
 
-1. Make the scripts executable and link them into `~/bin`:
-
-   ```sh
-   chmod +x bin/ask-agy bin/ask-ollama bin/delegate
-   mkdir -p ~/bin
-   ln -sf "$PWD"/bin/ask-agy "$PWD"/bin/ask-ollama "$PWD"/bin/delegate ~/bin/
-   ```
-
-2. Add `~/bin` to your PATH.
-
-   ```sh
-   fish_add_path ~/bin                                  # fish
-   echo 'export PATH="$HOME/bin:$PATH"' >> ~/.zshrc     # zsh
-   ```
-
-3. Sign in to Antigravity once: run `agy login`, then check it with `agy usage`.
-
-4. Sign in to Ollama (`ollama signin`) and set the default model.
-
-   ```sh
-   set -Ux OLLAMA_DEFAULT_MODEL deepseek-v4.1-flash                   # fish
-   echo 'export OLLAMA_DEFAULT_MODEL=deepseek-v4.1-flash' >> ~/.zshrc # zsh
-   ```
-
-   A model name with no tag gets `:cloud` appended. To use a local model, give its full tag, for example `qwen3:8b`.
-
-## Use
+Needs macOS, Claude Code, `jq`, [Antigravity](https://antigravity.google) (`agy login`) and [Ollama](https://ollama.com)
+(`ollama signin`). From this folder:
 
 ```sh
-ask-agy docs/research/auth.md "Compare session cookies and JWTs for src/server/auth.ts. Cite sources."
-ask-ollama - docs/specs/auth.md "Read docs/research/auth.md and write a spec: goals, non-goals, file paths, interfaces, acceptance criteria, test cases."
-delegate docs/research/cache.md < prompt.txt
+mkdir -p ~/.local/bin ~/.claude/skills
+ln -s "$PWD/bin/courier" ~/.local/bin/courier      # ~/.local/bin must be on your PATH
+ln -s "$PWD/skill" ~/.claude/skills/courier        # Claude runs it when you say "plan X" or "research Y"
 ```
 
-Workers share no context with your Claude session, so name every file path in the prompt. The policy Claude follows is
-in `CLAUDE.md`.
+For the Rex terminal, add this line to `~/.config/rex/init.lua` with the full path to this folder. It adds
+"Courier: Plan" to the command palette:
 
-## Safety
+```lua
+dofile("/path/to/courier/rex/courier.lua")
+```
 
-- `ask-agy` runs in plan mode and never passes `--dangerously-skip-permissions` unless you set `AGY_UNSAFE=1`. That flag
-  approves every tool call without asking. Set it only inside a sandbox or a throwaway worktree.
-- The scripts set `DELEGATE_WORKER=1` for the worker and refuse to run when it is already set, so a worker can't
-  delegate again.
-- Google doesn't support unattended Antigravity use on consumer plans, so keep `ask-agy` to runs you start yourself.
+To uninstall, delete the two links and the Rex line.
+
+## What leaves your machine
+
+Your goal text and the files a worker reads go to Google and Ollama. Consumer Antigravity may use them for training
+unless you opt out in its settings. To keep a repo away from Google, run this in it (and in each submodule), and Ollama
+does every step:
+
+```sh
+git config courier.google false
+```
+
+- **Workers read a filtered copy**, never your folder. It leaves out untracked files that git ignores, env files, keys, common
+  credential files, agent config and anything that resolves outside the repo. It goes by file name, so a secret inside an
+  ordinary file, or under an unusual name, is not caught.
+- **No worker has both your code and a tool that opens web pages**, so a hostile page can't make it send code there.
+- **Workers can't write files, run commands or use MCP servers,** and don't get your environment variables.
+- **The Antigravity worker's limits are its own permission rules,** not an OS sandbox. Reads outside the copy are
+  refused. It can still run Google searches while reading the copy, and it keeps its own conversation history.
+- **Think before allowing `Bash(courier:*)` without a prompt.** Goal text reaches a worker that can open any URL, so a
+  hostile page that steers Claude could use it to send data out.
+- **Output is an untrusted draft.** Every file says so, and the skill tells Claude to check it before building.
+
+## Settings
+
+`COURIER_TIMEOUT` is seconds per attempt (300). `COURIER_GEMINI`, `COURIER_DEEPSEEK` and `COURIER_GLM` change the models.
+Each run adds a line to `~/.cache/courier/log.tsv`: time, command, folder, exit code.
 
 ## Check
 
 ```sh
-shellcheck bin/*
-ask-agy /tmp/t1.md "In one sentence, what is a git rebase?"
-ask-ollama - /tmp/t2.md "In one sentence, what is a git rebase?"
+shellcheck bin/* test/run.sh && test/run.sh
 ```

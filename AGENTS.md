@@ -1,28 +1,31 @@
 # courier
 
-A delegation kit for Claude Code: three bash scripts that hand research, design and spec work to Antigravity (`agy`)
-and Ollama cloud models. Shell scripts and config only. No frameworks, no daemons, no build step. Setup is in
-README.md.
+One command that has Antigravity (`agy`) and Ollama cloud models research, plan and critique, so Claude can spend its
+quota on building. Bash and prompts only: no framework, daemon or build step. Setup and usage are in README.md.
 
 ## Layout
 
-- `bin/ask-agy`, `bin/ask-ollama`, `bin/delegate`: the scripts. `~/bin` holds symlinks to them, so edit them here.
-- `.claude/settings.json`: allows the three commands in Claude Code.
-- `CLAUDE.md`: the delegation policy Claude Code follows.
-- `docs/research/`, `docs/specs/`, `docs/reviews/`: where worker output goes.
+- `bin/courier`: the command. Picks who does each step, makes the filtered copy of the repo, checks answers, writes files.
+- `bin/worker`: runs one CLI once, locked down and time-limited. The only file that knows CLI flags.
+- `prompts/`: one file per step. The goal is appended to the end.
+- `skill/SKILL.md`: tells Claude when to run courier and how to treat the result. `rex/courier.lua`: the Rex palette action.
+- `test/run.sh`: offline tests with stand-in workers.
 
 ## Rules
 
-1. Each script is bash with `set -euo pipefail`, about 30 lines or fewer, and depends only on `agy`, `ollama` and
-   standard tools. macOS ships BSD grep and mktemp, so don't use GNU-only flags.
-2. A script prints only the outfile path on stdout. Everything else goes to stderr, and a failure exits non-zero.
-3. The answer is written to a temporary file beside the outfile and moved into place only on success, so a failed run
-   never leaves a partial outfile.
-4. `ask-agy` runs `--mode plan --print-timeout 600s`. `--dangerously-skip-permissions` is added only when
-   `AGY_UNSAFE=1`.
-5. The scripts set `DELEGATE_WORKER=1` for the worker and refuse to run when it is already set. The Ollama worker is a
-   Claude Code process that reads `CLAUDE.md`, and this stops it delegating again.
+1. Works with macOS tools and bash 3.2, plus `agy`, `ollama`, `jq` and `perl`. No GNU-only flags. Keep it small: prefer
+   removing a feature to adding a flag.
+2. stdout carries only the path of the finished file. Everything else goes to stderr, and a failure exits non-zero.
+3. A finished file is written only after its answer passed the check, so a failed run leaves no partial file.
+4. A worker sees either the web or the repo, never both with a tool that can open pages. It never sees the real folder,
+   can't write files, run commands or use MCP servers, and gets a clean environment. Don't loosen this in `bin/worker`.
+   agy runs hooks from `.agents`, `_agents`, `.agent` and `_agent`, so the copy must never hold those folders.
+5. agy runs Google models only. The critic is never the model that wrote the spec.
+6. Worker output is untrusted. Every file says so at the top.
+7. To add a worker, add a case in `bin/worker` that prints JSON with the answer in `.result` or `.response`, and name it in
+   the worker lists in `bin/courier`.
 
 ## Verify
 
-Run `shellcheck bin/*`, then the smoke tests in README.md. They call the real CLIs and use your quota.
+Run `shellcheck bin/* test/run.sh` and `test/run.sh`. Neither uses the network. After changing `bin/worker` or a prompt,
+also run one real `courier plan`, which uses quota and takes about four minutes.
