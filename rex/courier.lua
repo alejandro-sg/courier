@@ -1,11 +1,9 @@
--- Rex palette action "Courier: Plan". Asks for a goal, plans it in a background tab for the current folder, then waits
--- for Enter to open Claude on the spec. Load it from ~/.config/rex/init.lua (see README.md).
+-- Rex palette action "Courier: Plan". Opens Claude in a new tab, in the folder of the current tab, ready for the goal.
+-- The first message is planned with courier in that folder. Load it from ~/.config/rex/init.lua (see README.md).
 local TERMINAL = "com.superlogical.terminal"
 local RUN = [[
 PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
-spec=$(courier plan "$1") || exit
-printf '\nSpec ready: %s\nPress Enter to open Claude, or close this tab. ' "$spec"
-read -r _ && exec claude --permission-mode plan "Use the courier skill on $spec. I planned it from Rex, so don't run courier again: check the draft, resolve its critique, then propose the build. Then record the outcome as the skill says."
+exec claude --append-system-prompt "The user opened this session from Rex's 'Courier: Plan' action. Treat their first message as a goal to plan: use the courier skill and run 'courier plan' in the current folder, which the user chose by opening it here. Don't question the folder or switch to another, even where the skill says to. When the spec is back, check it, resolve its critique and propose the build. Build only after the user agrees. Then record the outcome with rex as who started it." "$@"
 ]]
 
 rex.action{
@@ -16,17 +14,12 @@ rex.action{
     local process, perr = rex.block.call(TERMINAL, "process", {})
     local cwd = process and process.foreground and process.foreground.cwd
     if not cwd then error("Courier: no folder for this tab " .. (perr or ""), 0) end
-    local goal, why = args.goal, nil
-    if goal == nil then
-      -- Workers see only this folder's repo, so name it before the goal is typed.
-      goal, why = rex.ui.input{ title = "What should Courier plan in " .. cwd .. "?", confirm = "Plan it" }
-      if goal == nil and why ~= "cancelled" then error("Courier: no answer (" .. tostring(why) .. ")", 0) end
-    end
-    if goal == nil or not goal:find("%S") then return end
+    local command = { "/bin/bash", "-c", RUN, "courier" }
+    if args.goal and args.goal:find("%S") then command[5] = "--"; command[6] = args.goal end
     local window, err = rex.session.new_window{
-      window_label = "courier plan", focus = false,
+      window_label = "courier", focus = true,
       layout = rex.layout.block{ flavor = TERMINAL .. ".shell",
-        options = { command = { "/bin/bash", "-c", RUN, "courier", goal }, cwd = cwd, exit = { on_completion = false } } },
+        options = { command = command, cwd = cwd, exit = { on_completion = false } } },
     }
     if err ~= nil then error(err, 0) end
     return { window_id = window.window_id }
