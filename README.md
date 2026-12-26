@@ -34,7 +34,8 @@ ln -s "$PWD/skill" ~/.claude/skills/courier        # Claude runs it when you say
 ```
 
 For the Rex terminal, add this line to `~/.config/rex/init.lua` with the full path to this folder. It adds
-"Courier: Plan" to the command palette, which opens Claude in the current tab's folder. Your first message is the goal:
+"Courier: Plan" to the command palette. It opens a tab in the current folder where you type the goal and watch the workers.
+Claude opens there with the spec when it is ready:
 
 ```lua
 dofile("/path/to/courier/rex/courier.lua")

@@ -1,10 +1,25 @@
--- Rex palette action "Courier: Plan". Opens Claude in a new tab, in the folder of the current tab, ready for the goal.
--- The first message is planned with courier in that folder. Load it from ~/.config/rex/init.lua (see README.md).
+-- Rex palette action "Courier: Plan". Opens a tab with courier's own prompt, in the folder of the current tab. Type a goal,
+-- watch the workers, and Claude opens with the spec when it is ready. Load it from ~/.config/rex/init.lua (see README.md).
 local TERMINAL = "com.superlogical.terminal"
-local RUN = [[
+-- zsh, because its line editor takes a pasted goal with line breaks. A goal given as $1 skips the first prompt.
+local RUN = [=[
 PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
-exec claude --append-system-prompt "The user opened this session from Rex's 'Courier: Plan' action. Treat their first message as a goal to plan: use the courier skill and run 'courier plan' in the current folder, which the user chose by opening it here. Don't question the folder or switch to another, even where the skill says to. When the spec is back, check it, resolve its critique and propose the build. Build only after the user agrees. Then record the outcome with rex as who started it." "$@"
-]]
+git rev-parse --git-dir >/dev/null 2>&1 || { print "Courier plans inside a git repository, and this folder is not in one. Press any key to close."; read -sk; exit 1; }
+goal=$1
+print -P "%BCourier%b\nWhat should we plan? Enter starts it. Ctrl-C stops it.\n"
+[[ $goal == *[^[:space:]]* ]] || vared -e -p "%B>%b " goal || exit 0
+while :; do
+  if [[ $goal == *[^[:space:]]* ]]; then
+    trap : INT # Ctrl-C stops the run and comes back to the prompt, where it quits
+    print; spec=$(courier plan - <<<"$goal") && break
+    trap - INT
+    print "\nNo spec this time. Change the goal or press Enter to try again.\n"
+  fi
+  vared -e -p "%B>%b " goal || exit 0
+done
+trap - INT
+exec claude --permission-mode plan "Use the courier skill on $spec. I planned it from Rex, so don't run courier again: check the draft, resolve its critique, then propose the build. Then record the outcome as the skill says."
+]=]
 
 rex.action{
   name = "courier_plan", title = "Courier: Plan", category = "Courier",
@@ -14,12 +29,11 @@ rex.action{
     local process, perr = rex.block.call(TERMINAL, "process", {})
     local cwd = process and process.foreground and process.foreground.cwd
     if not cwd then error("Courier: no folder for this tab " .. (perr or ""), 0) end
-    local command = { "/bin/bash", "-c", RUN, "courier" }
-    if args.goal and args.goal:find("%S") then command[5] = "--"; command[6] = args.goal end
+    local command = { "/bin/zsh", "-f", "-c", RUN, "courier", args.goal }
     local window, err = rex.session.new_window{
       window_label = "courier", focus = true,
       layout = rex.layout.block{ flavor = TERMINAL .. ".shell",
-        options = { command = command, cwd = cwd, exit = { on_completion = false } } },
+        options = { command = command, cwd = cwd, exit = { on_completion = true } } },
     }
     if err ~= nil then error(err, 0) end
     return { window_id = window.window_id }
