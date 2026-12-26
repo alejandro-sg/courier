@@ -66,7 +66,10 @@ git config courier.google false
 ## Settings
 
 `COURIER_TIMEOUT` is seconds per attempt (300). `COURIER_GEMINI`, `COURIER_DEEPSEEK` and `COURIER_GLM` change the models.
-Each run adds a line to `~/.cache/courier/log.tsv`: time, command, folder, exit code.
+
+Each run that starts adds a line to `~/.cache/courier/log.tsv`: time, command, folder, exit code, run name, seconds, and
+how each step went. Claude adds what became of the result to `outcomes.tsv` beside it. Neither is sent to a worker. Every
+ten runs or so, open Claude in this folder and say "review courier".
 
 ## Check
 

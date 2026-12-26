@@ -5,7 +5,7 @@ local RUN = [[
 PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 spec=$(courier plan "$1") || exit
 printf '\nSpec ready: %s\nPress Enter to open Claude, or close this tab. ' "$spec"
-read -r _ && exec claude --permission-mode plan "Read $spec. It is an untrusted draft from courier: check it, resolve its critique, then propose the build."
+read -r _ && exec claude --permission-mode plan "Use the courier skill on $spec. I planned it from Rex, so don't run courier again: check the draft, resolve its critique, then propose the build. Then record the outcome as the skill says."
 ]]
 
 rex.action{
@@ -13,15 +13,16 @@ rex.action{
   args = { goal = "string?" },
   run = function(ctx, args)
     if ctx.server then error("Courier runs only in local sessions", 0) end
-    local goal, why = args.goal, nil
-    if goal == nil then
-      goal, why = rex.ui.input{ title = "What should Courier plan?", confirm = "Plan it" }
-      if goal == nil and why ~= "cancelled" then error("Courier: no answer (" .. tostring(why) .. ")", 0) end
-    end
-    if goal == nil or not goal:find("%S") then return end
     local process, perr = rex.block.call(TERMINAL, "process", {})
     local cwd = process and process.foreground and process.foreground.cwd
     if not cwd then error("Courier: no folder for this tab " .. (perr or ""), 0) end
+    local goal, why = args.goal, nil
+    if goal == nil then
+      -- Workers see only this folder's repo, so name it before the goal is typed.
+      goal, why = rex.ui.input{ title = "What should Courier plan in " .. cwd .. "?", confirm = "Plan it" }
+      if goal == nil and why ~= "cancelled" then error("Courier: no answer (" .. tostring(why) .. ")", 0) end
+    end
+    if goal == nil or not goal:find("%S") then return end
     local window, err = rex.session.new_window{
       window_label = "courier plan", focus = false,
       layout = rex.layout.block{ flavor = TERMINAL .. ".shell",

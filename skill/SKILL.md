@@ -11,11 +11,13 @@ Other models research, write the spec and critique it. You check the result and 
 
 1. Write a one-paragraph brief: the goal, constraints, and what is already decided. Workers can't see this conversation.
    Leave out secrets and personal details: the brief goes to Google and Ollama, and guides web searches.
-2. From inside the target repo, run it **in the background** (`run_in_background: true`). It usually takes
-   three to five minutes, up to 30 if workers fail. Wait for it, and don't do the same research meanwhile.
+2. Workers see only the repo courier runs in, so `cd` to the one the goal is about **in the same command**: the folder can
+   reset between calls. Run it **in the background** (`run_in_background: true`). The first line, `courier: reading ...`,
+   must name that repo. If it doesn't, stop the run. It usually takes two to five minutes, up to 30 if workers fail. Wait
+   for it, and don't do the same research meanwhile.
 
    ```sh
-   courier plan - <<'BRIEF'
+   cd ~/path/to/the/repo && courier plan - <<'BRIEF'
    Add rate limiting to the public API. Keep Express. No new services.
    BRIEF
    ```
@@ -34,3 +36,18 @@ Other models research, write the spec and critique it. You check the result and 
 - Run the acceptance commands before the build, where new checks should fail, and again after it.
 
 If courier fails, say so in one line and do the planning yourself. Don't retry more than once.
+
+## Record the outcome
+
+Once you know what became of a finished file, add one line. It stays on this Mac.
+
+```sh
+printf '%s\t%s\t%s\t%s\t%s\n' "$(date +%F)" '<file name without .md>' '<claude|user|rex>' \
+  '<used|partly|dropped>' '<step: main fault, or none>' >>~/.cache/courier/outcomes.tsv
+```
+
+- **Who started it:** `user` if they named courier, `rex` if it came from Rex, otherwise `claude`.
+- **Result:** `used` needed small fixes at most, `partly` had a section redone, `dropped` was planned or answered without it.
+- **Fault:** start with the step to blame (web, options, repo, spec or critique), then under 15 plain words of your own. No
+  quotes, backticks or `$`, and nothing copied from the file.
+- In plan mode, wait until the plan is approved. If the user drops the draft there, give them the line to run.
